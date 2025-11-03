@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Digital Keypad Encoder & Debouncer — DLD Simulation</title>
+  <style>
+    :root{--bg:#0f1724;--panel:#0b1220;--accent:#06b6d4;--muted:#94a3b8;--on:#10b981;--off:#334155}
+    *{box-sizing:border-box;font-family:Inter,Segoe UI,Roboto,system-ui,Arial}
+    body{margin:0;background:linear-gradient(180deg,#071028 0%,#071633 100%);color:#e6eef6}
+    .wrap{max-width:1100px;margin:28px auto;padding:20px}
+    header{display:flex;align-items:center;gap:16px}
+    h1{margin:0;font-size:20px}
+    .subtitle{color:var(--muted);font-size:13px}
+    .layout{display:grid;grid-template-columns:360px 1fr;gap:18px;margin-top:18px}
+
+    /* Left column: keypad */
+    .panel{background:linear-gradient(180deg,rgba(255,255,255,0.02),transparent);padding:16px;border-radius:12px;border:1px solid rgba(255,255,255,0.03)}
+    .keypad{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+    .key{background:rgba(255,255,255,0.03);border-radius:8px;padding:16px;text-align:center;font-weight:700;cursor:pointer;user-select:none;border:1px solid rgba(255,255,255,0.02);transition:all .14s}
+    .key:active{transform:translateY(1px)}
+  .key.active{background:linear-gradient(180deg,var(--accent),#0284c7);color:#ffffff;box-shadow:0 6px 18px rgba(6,182,212,0.12)}
+    .controls{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+    .rowcol{display:flex;gap:8px;flex-wrap:wrap}
+    .toggle{display:inline-flex;align-items:center;gap:8px;padding:6px 8px;background:rgba(255,255,255,0.02);border-radius:8px}
+    .toggle input{transform:scale(1.1)}
+
+    /* Right column: signals and visualizers */
+    .signals{display:grid;grid-template-rows:auto auto 1fr;gap:12px}
+    .leds{display:flex;gap:10px;align-items:center}
+  .led{width:34px;height:22px;border-radius:6px;background:var(--off);display:flex;align-items:center;justify-content:center;font-size:12px;color:#e6eef6}
+  .led.on{background:var(--on);color:#ffffff;box-shadow:0 6px 14px rgba(16,185,129,0.12)}
+    .seven{width:120px;height:200px;margin-left:auto;background:#061223;border-radius:12px;padding:16px;display:flex;align-items:center;justify-content:center}
+    .seg{width:72px;height:128px;position:relative}
+    .seg .bar{position:absolute;background:rgba(255,255,255,0.06);transition:all .12s}
+    .seg .on{background:var(--accent);box-shadow:0 6px 18px rgba(6,182,212,0.12)}
+    .a{left:8px;right:8px;top:0;height:14px;border-radius:6px}
+    .b{width:14px;right:0;top:10px;bottom:64px;border-radius:6px}
+    .c{width:14px;right:0;top:72px;bottom:10px;border-radius:6px}
+    .d{left:8px;right:8px;bottom:0;height:14px;border-radius:6px}
+    .e{width:14px;left:0;top:72px;bottom:10px;border-radius:6px}
+    .f{width:14px;left:0;top:10px;bottom:64px;border-radius:6px}
+    .g{left:8px;right:8px;top:56px;height:14px;border-radius:6px}
+
+    .status{display:flex;gap:12px;align-items:center}
+    .statbox{padding:10px;border-radius:8px;background:rgba(255,255,255,0.02);min-width:140px}
+
+    .timeline{height:12px;background:rgba(255,255,255,0.03);border-radius:8px;overflow:hidden}
+    .timeline .fill{height:100%;background:linear-gradient(90deg,var(--accent),#7dd3fc);width:0%}
+
+    .footer{margin-top:14px;color:var(--muted);font-size:13px}
+
+    /* small helpers */
+    .row{display:flex;gap:8px;align-items:center}
+    .muted{color:var(--muted);font-size:13px}
+  .btn{padding:8px 10px;border-radius:8px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.02);cursor:pointer;color:#e6eef6}
+  .btn.primary{background:var(--accent);color:#ffffff;box-shadow:0 8px 24px rgba(6,182,212,0.08)}
+    .small{font-size:12px;color:var(--muted)}
+
+    .priority-list{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+    .prio-item{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;background:rgba(255,255,255,0.02)}
+    .prio-item .label{flex:1;font-weight:700}
+    .gateviz{display:flex;gap:12px;flex-wrap:wrap;margin-top:8px}
+    .gate{padding:8px 10px;border-radius:8px;background:rgba(255,255,255,0.02);min-width:180px}
+    .gate .in{display:flex;gap:6px;flex-wrap:wrap}
+    .kbdhelp{font-size:13px;color:var(--muted);margin-top:8px}
+
+    /* responsive */
+    @media (max-width:980px){.layout{grid-template-columns:1fr;}.seven{margin:0 auto}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Digital Keypad Encoder & Debouncer — Interactive Simulation</h1>
+        <div class="subtitle">Combinational Logic (16:4 priority encoder) + Sequential Logic (D flip-flop debouncer). Single-file interactive demo for DLD coursework.</div>
+      </div>
+    </header>
+
+    <div class="layout">
+      <div class="panel">
+        <div class="muted">4×4 Keypad</div>
+        <div id="keypad" class="keypad" style="margin-top:12px" role="grid" aria-label="4 by 4 keypad"></div>
+
+        <div class="controls">
+          <div class="row">
+            <label class="small">Debounce (ms)</label>
+            <input id="debounceRange" type="range" min="10" max="80" value="30" style="flex:1" aria-label="debounce time" />
+            <div id="debounceVal" class="small" style="width:46px;text-align:right">30</div>
+          </div>
+
+          <div class="row">
+            <div class="toggle" title="Allow multiple simultaneous presses"><input id="multiPress" type="checkbox" aria-label="multi press" /><label class="small">Multi-press mode</label></div>
+            <div class="toggle" title="Simulate contact bounce"><input id="bounceSim" type="checkbox" checked aria-label="bounce simulation" /><label class="small">Simulate contact bounce</label></div>
+            <div style="flex:1"></div>
+            <button id="testBurst" class="btn" aria-label="priority test">Priority test</button>
+            <button id="resetBtn" class="btn" aria-label="reset simulation">Reset</button>
+          </div>
+
+          <div class="muted" style="font-size:13px">Manual Row / Column toggles (for learning). Toggling a row/column simulates external wiring activation.</div>
+          <div style="margin-top:6px">
+            <div class="rowcol" id="rowToggles"></div>
+            <div class="rowcol" id="colToggles" style="margin-top:8px"></div>
+          </div>
+
+          <div style="margin-top:12px">
+            <div class="muted">Priority order (drag or use buttons to reorder)</div>
+            <div id="priorityList" class="priority-list" aria-live="polite"></div>
+            <div style="display:flex;gap:8px;margin-top:8px;align-items:center">
+              <button id="savePrio" class="btn">Save</button>
+              <button id="loadPrio" class="btn">Load</button>
+              <button id="resetPrio" class="btn">Reset to default</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="signals">
+        <div class="panel" style="display:flex;justify-content:space-between;align-items:center">
+          <div>
+            <div class="muted">Encoder output (BCD)</div>
+            <div class="row" style="margin-top:10px">
+              <div id="ledD3" class="led" aria-hidden="true">D3</div>
+              <div id="ledD2" class="led" aria-hidden="true">D2</div>
+              <div id="ledD1" class="led" aria-hidden="true">D1</div>
+              <div id="ledD0" class="led" aria-hidden="true">D0</div>
+              <div style="width:16px"></div>
+              <div class="muted small">Raw vs Debounced</div>
+              <div id="rawIndicator" class="statbox" style="margin-left:8px">raw: <span id="rawVal">0</span></div>
+              <div id="debouncedIndicator" class="statbox">deb: <span id="debVal">0</span></div>
+            </div>
+          </div>
+
+          <div class="seven" aria-hidden="true">
+            <div class="seg" id="sevenSeg">
+              <div class="bar a" id="segA"></div>
+              <div class="bar b" id="segB"></div>
+              <div class="bar c" id="segC"></div>
+              <div class="bar d" id="segD"></div>
+              <div class="bar e" id="segE"></div>
+              <div class="bar f" id="segF"></div>
+              <div class="bar g" id="segG"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div>
+              <div class="muted">Priority encoder (CO3) — boolean equations (evaluated)</div>
+              <div style="margin-top:8px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+                <div class="small">D3 = K8 + K9</div>
+                <div class="small">D2 = K4 + K5 + K6 + K7</div>
+                <div class="small">D1 = K2 + K3 + K6 + K7</div>
+                <div class="small">D0 = K1 + K3 + K5 + K7 + K9</div>
+              </div>
+              <div id="eqVals" style="margin-top:10px" class="muted small">(evaluations will appear when keys pressed)</div>
+            </div>
+
+            <div style="width:320px">
+              <div class="muted">Gate-level visualization</div>
+              <div id="gateViz" class="gateviz">
+                <div class="gate" id="gateD3"><div class="small">D3 (OR)</div><div class="in" id="d3In"></div></div>
+                <div class="gate" id="gateD2"><div class="small">D2 (OR)</div><div class="in" id="d2In"></div></div>
+                <div class="gate" id="gateD1"><div class="small">D1 (OR)</div><div class="in" id="d1In"></div></div>
+                <div class="gate" id="gateD0"><div class="small">D0 (OR)</div><div class="in" id="d0In"></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="row" style="justify-content:space-between;align-items:flex-start">
+            <div style="flex:1">
+              <div class="muted">Debouncer & Clock (CO4)</div>
+              <div style="margin-top:8px" class="timeline"><div id="timelineFill" class="fill"></div></div>
+              <div style="margin-top:8px" class="small">Debounced output: <span id="debouncedOutputText">-</span></div>
+
+              <div style="margin-top:10px;display:flex;gap:8px;align-items:center">
+                <label class="small">Mode:</label>
+                <select id="debMode" class="btn" aria-label="debounce mode"><option value="monostable">Monostable</option><option value="clocked">Clocked D-FF</option></select>
+                <label class="small">Clock:</label>
+                <button id="clockTick" class="btn">Tick</button>
+                <label class="small">Auto</label>
+                <input id="clockAuto" type="checkbox" />
+                <label class="small">Hz</label>
+                <input id="clockHz" type="number" value="2" min="1" max="20" style="width:60px" />
+              </div>
+            </div>
+
+            <div style="width:260px;margin-left:12px">
+              <div class="muted">Educational notes</div>
+              <div class="small" style="margin-top:8px;line-height:1.4">
+                - CO3: Priority encoder converts active key(s) into a 4-bit binary code using OR/priority logic. Only highest-priority key is encoded when multiples pressed.<br>
+                - CO4: D flip-flop debouncer mode uses a clock edge to sample stable inputs; monostable uses a timer to auto-latch after stability period.
+              </div>
+            </div>
+          </div>
+
+          <div style="margin-top:12px;display:flex;gap:8px;align-items:center">
+            <button id="simBounceBtn" class="btn">Simulate contact bounce</button>
+            <button id="multiKeyTest" class="btn">Simulate multi-press</button>
+            <button id="stepBtn" class="btn">Step</button>
+            <button id="autoRunBtn" class="btn">Auto Run</button>
+            <button id="exportWf" class="btn">Export waveform (CSV)</button>
+            <div style="flex:1"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <div>Try: click a key (hold to simulate hold), toggle multi-press mode, change priority order, switch debounce mode, and use clock tick to sample D-FF.</div>
+      <div class="kbdhelp">Keyboard: use number/letter keys (1-9,0,A-D,*,#). Shortcuts: R=reset, P=priority test, B=bounce sim, S=step, E=export waveform.</div>
+    </div>
+  </div>
+
+  <script>
+    // Key layout and mapping
+    const KEYS = [
+      '1','2','3','A',
+      '4','5','6','B',
+      '7','8','9','C',
+      '*','0','#','D'
+    ];
+
+    // Dynamic priority (default)
+    let PRIORITY = ['9','8','7','6','5','4','3','2','1','0','A','B','C','D','*','#'];
+
+    // Create elements
+    const keypadEl = document.getElementById('keypad');
+    const rowTogglesEl = document.getElementById('rowToggles');
+    const colTogglesEl = document.getElementById('colToggles');
+    const priorityListEl = document.getElementById('priorityList');
+
+    // Visual elements
+    const ledD3 = document.getElementById('ledD3');
+    const ledD2 = document.getElementById('ledD2');
+    const ledD1 = document.getElementById('ledD1');
+    const ledD0 = document.getElementById('ledD0');
+    const rawValEl = document.getElementById('rawVal');
+    const debValEl = document.getElementById('debVal');
+    const timelineFill = document.getElementById('timelineFill');
+    const debounceRange = document.getElementById('debounceRange');
+    const debounceVal = document.getElementById('debounceVal');
+    const rawIndicator = document.getElementById('rawIndicator');
+    const debouncedIndicator = document.getElementById('debouncedIndicator');
+    const eqVals = document.getElementById('eqVals');
+    const debouncedOutputText = document.getElementById('debouncedOutputText');
+    const gateD3 = document.getElementById('d3In');
+    const gateD2 = document.getElementById('d2In');
+    const gateD1 = document.getElementById('d1In');
+    const gateD0 = document.getElementById('d0In');
+
+    // 7-seg
+    const segA=document.getElementById('segA'),segB=document.getElementById('segB'),segC=document.getElementById('segC'),segD=document.getElementById('segD'),segE=document.getElementById('segE'),segF=document.getElementById('segF'),segG=document.getElementById('segG');
+
+    // Controls
+    const multiPress = document.getElementById('multiPress');
+    const bounceSim = document.getElementById('bounceSim');
+    const testBurst = document.getElementById('testBurst');
+    const resetBtn = document.getElementById('resetBtn');
+    const simBounceBtn = document.getElementById('simBounceBtn');
+    const multiKeyTest = document.getElementById('multiKeyTest');
+    const savePrio = document.getElementById('savePrio');
+    const loadPrio = document.getElementById('loadPrio');
+    const resetPrio = document.getElementById('resetPrio');
+    const debMode = document.getElementById('debMode');
+    const clockTickBtn = document.getElementById('clockTick');
+    const clockAuto = document.getElementById('clockAuto');
+    const clockHz = document.getElementById('clockHz');
+    const stepBtn = document.getElementById('stepBtn');
+    const autoRunBtn = document.getElementById('autoRunBtn');
+    const exportWf = document.getElementById('exportWf');
+
+    debounceVal.textContent = debounceRange.value;
+
+    // State
+    const rawState = new Array(16).fill(false);     // raw (may bounce)
+    const debState = new Array(16).fill(false);     // debounced (post-DFF latch)
+    const pressedState = new Array(16).fill(false); // user hold state
+
+    // BCD mapping for digits 0-9
+    const BCD = { '0':'0000','1':'0001','2':'0010','3':'0011','4':'0100','5':'0101','6':'0110','7':'0111','8':'1000','9':'1001' };
+
+    // 7-segment map for 0-9
+    const SEG_MAP = {
+      '0':[1,1,1,1,1,1,0], '1':[0,1,1,0,0,0,0], '2':[1,1,0,1,1,0,1], '3':[1,1,1,1,0,0,1],
+      '4':[0,1,1,0,0,1,1], '5':[1,0,1,1,0,1,1], '6':[1,0,1,1,1,1,1], '7':[1,1,1,0,0,0,0],
+      '8':[1,1,1,1,1,1,1], '9':[1,1,1,1,0,1,1]
+    };
+
+    // debounce and timers
+    const debounceTimers = new Array(16).fill(null);
+    const stableTimers = new Array(16).fill(null);
+    let timelineInterval = null;
+
+    // waveform recording
+    const waveform = [];
+
+    // Latch (Q) state
+    let latchedKey = null;
+
+    // Clock
+    let clockRunning = false;
+    let clockIntervalId = null;
+    let prevClockState = 0;
+
+    // Stepper
+    let stepMode = false;
+    let autoRun = false;
+
+    // Build keypad buttons
+    const keyEls = [];
+    KEYS.forEach((k, idx) => {
+      const b = document.createElement('div');
+      b.className = 'key';
+      b.textContent = k;
+      b.dataset.index = idx;
+      b.setAttribute('role','button');
+      b.setAttribute('aria-pressed','false');
+      b.tabIndex = 0;
+      keypadEl.appendChild(b);
+      keyEls.push(b);
+
+      // pointer events
+      b.addEventListener('pointerdown', (e)=>{
+        e.preventDefault();
+        if(!multiPress.checked){ clearAllPressed(); }
+        pressedState[idx] = true;
+        startPress(idx);
+      });
+      b.addEventListener('keydown',(e)=>{ if(e.key==='Enter' || e.key===' ') { e.preventDefault(); if(!multiPress.checked){ clearAllPressed(); } pressedState[idx]=true; startPress(idx); } });
+      b.addEventListener('pointerup', ()=>{ if(pressedState[idx]){ pressedState[idx]=false; endPress(idx); } });
+      b.addEventListener('pointerleave', ()=>{ if(pressedState[idx]){ pressedState[idx]=false; endPress(idx); } });
+    });
+
+    // Build row/col toggles
+    for(let r=0;r<4;r++){
+      const t = document.createElement('label');
+      t.className='toggle';
+      t.innerHTML = `<input type="checkbox" data-row="${r}" aria-label="row ${r}" /> Row ${r}`;
+      rowTogglesEl.appendChild(t);
+      t.querySelector('input').addEventListener('change', updateManualRowCol);
+    }
+    for(let c=0;c<4;c++){
+      const t = document.createElement('label');
+      t.className='toggle';
+      t.innerHTML = `<input type="checkbox" data-col="${c}" aria-label="col ${c}" /> Col ${c}`;
+      colTogglesEl.appendChild(t);
+      t.querySelector('input').addEventListener('change', updateManualRowCol);
+    }
+
+    function updateManualRowCol(){
+      const rowChecks = Array.from(rowTogglesEl.querySelectorAll('input')).map(i=>i.checked);
+      const colChecks = Array.from(colTogglesEl.querySelectorAll('input')).map(i=>i.checked);
+      for(let i=0;i<16;i++){
+        const r = Math.floor(i/4), c = i%4;
+        const manual = rowChecks[r] && colChecks[c];
+        if(manual){ simulateRawSet(i,true,false); }
+        else { if(!pressedState[i]) simulateRawSet(i,false,false); }
+      }
+    }
+
+    function indexOfKey(label){ return KEYS.indexOf(label); }
+    function clearAllPressed(){ for(let i=0;i<16;i++){ if(pressedState[i]){ pressedState[i]=false; endPress(i); } } }
+
+    function startPress(idx){ if(bounceSim.checked){ simulateBounceSequence(idx); } else simulateRawSet(idx,true,false); }
+    function endPress(idx){ if(bounceSim.checked){ simulateBounceSequence(idx,true); } else simulateRawSet(idx,false,false); }
+
+    function simulateBounceSequence(idx, release=false){
+      const seq = [];
+      const target = release ? false : true;
+      const bounces = Math.floor(Math.random()*4)+2;
+      let t = 0;
+      for(let i=0;i<bounces;i++){ seq.push({val: i%2==0 ? (target?0:1) : (target?1:0), delay: t}); t += Math.floor(Math.random()*12)+6; }
+      seq.push({val: target, delay: t+8});
+      if(stableTimers[idx]){ clearTimeout(stableTimers[idx]); stableTimers[idx]=null; }
+      seq.forEach(s=>{ stableTimers[idx] = setTimeout(()=>{ simulateRawSet(idx, !!s.val, false); }, s.delay); });
+    }
+
+    function simulateRawSet(idx, value, simulateBounce=true){ rawState[idx]=value; renderRawVisual(idx); evaluateEncoderAndDebouncer(); recordWaveform(); }
+    function renderRawVisual(idx){ const el = keyEls[idx]; if(rawState[idx]){ el.classList.add('active'); el.setAttribute('aria-pressed','true'); } else { el.classList.remove('active'); el.setAttribute('aria-pressed','false'); } }
+
+    // Debouncer logic
+    function evaluateEncoderAndDebouncer(){
+      const activeKeys = KEYS.filter((k,i)=>rawState[i]);
+      rawValEl.textContent = activeKeys.length>0 ? activeKeys.join(',') : '0';
+      rawIndicator.style.background = activeKeys.length>0 ? 'linear-gradient(90deg,#fde68a,#fb923c)' : 'rgba(255,255,255,0.02)';
+
+      const debounceMs = parseInt(debounceRange.value,10);
+      debounceRange.dispatchEvent(new Event('input'));
+
+      // per-key timers
+      for(let i=0;i<16;i++){
+        if(rawState[i]){
+          if(debState[i]) continue; if(debounceTimers[i]) continue; startDebounceTimer(i,debounceMs);
+        } else {
+          if(debounceTimers[i]){ clearTimeout(debounceTimers[i]); debounceTimers[i]=null; }
+          if(debState[i]){ if(stableTimers[i]) clearTimeout(stableTimers[i]); stableTimers[i]=setTimeout(()=>{ debState[i]=false; updateOutputs(); }, debounceMs); }
+        }
+      }
+      evaluateBooleanEquations();
+    }
+
+    function startDebounceTimer(i, ms){ let started=Date.now(); let id=setInterval(()=>{ const elapsed=Date.now()-started; const pct=Math.min(100,Math.round((elapsed/ms)*100)); timelineFill.style.width=pct+'%'; },10); debounceTimers[i]=setTimeout(()=>{ clearInterval(id); debounceTimers[i]=null; if(rawState[i]){ if(!debState[i]){ debState[i]=true; if(debMode.value==='monostable'){ latchedKey = PRIORITY.find(p=> KEYS.some((k,idx)=>k===p && debState[idx]) ); updateOutputs(); } } } timelineFill.style.width='0%'; }, ms); }
+
+    // Latch behavior for clocked mode
+    function clockRisingEdge(){
+      // sample D = highest debounced key (digit)
+      const active = KEYS.filter((k,i)=>debState[i]);
+      const highest = PRIORITY.find(p=>active.includes(p));
+      if(highest){ // latch only if changed
+        latchedKey = highest;
+      }
+      updateOutputs(); recordWaveform();
+    }
+
+    function updateOutputs(){
+      let bcd = '----';
+      if(latchedKey != null){ if(BCD.hasOwnProperty(latchedKey)) bcd=BCD[latchedKey]; else bcd='----'; }
+      else { const active = KEYS.filter((k,i)=>debState[i]); const highest=PRIORITY.find(p=>active.includes(p)); if(highest && BCD.hasOwnProperty(highest)) bcd=BCD[highest]; }
+
+      const bits = bcd.includes('-') ? ['0','0','0','0'] : bcd.split(''); setLed(ledD3,bits[0]==='1'); setLed(ledD2,bits[1]==='1'); setLed(ledD1,bits[2]==='1'); setLed(ledD0,bits[3]==='1');
+      debValEl.textContent = latchedKey ? latchedKey : '0'; debouncedIndicator.style.background = latchedKey ? 'linear-gradient(90deg,#86efac,#10b981)' : 'rgba(255,255,255,0.02)'; debouncedOutputText.textContent = latchedKey ? (BCD[latchedKey] || latchedKey) : '-';
+      if(latchedKey && SEG_MAP[latchedKey]) set7Seg(SEG_MAP[latchedKey]); else if(latchedKey && BCD[latchedKey]){ const val = Object.keys(SEG_MAP).includes(latchedKey) ? latchedKey : null; if(val) set7Seg(SEG_MAP[val]); else set7Seg([0,0,0,0,0,0,0]); } else set7Seg([0,0,0,0,0,0,0]);
+      renderGateViz();
+    }
+
+    function setLed(el,on){ if(on) el.classList.add('on'); else el.classList.remove('on'); }
+    function set7Seg(arr){ setClass(segA,arr[0]); setClass(segB,arr[1]); setClass(segC,arr[2]); setClass(segD,arr[3]); setClass(segE,arr[4]); setClass(segF,arr[5]); setClass(segG,arr[6]); }
+    function setClass(el,on){ if(on) el.classList.add('on'); else el.classList.remove('on'); }
+
+    // Evaluate boolean equations (K1..K9) and render gate inputs
+    function evaluateBooleanEquations(){
+      const K = {};
+      for(let i=1;i<=9;i++){ const idx=KEYS.indexOf(String(i)); K['K'+i]= rawState[idx] || debState[idx] || false; }
+      const D3 = K.K8 || K.K9; const D2 = K.K4 || K.K5 || K.K6 || K.K7; const D1 = K.K2 || K.K3 || K.K6 || K.K7; const D0 = K.K1 || K.K3 || K.K5 || K.K7 || K.K9;
+      eqVals.innerHTML = `D3=${D3?1:0} D2=${D2?1:0} D1=${D1?1:0} D0=${D0?1:0} <span class="muted">(from K1..K9)</span>`;
+    }
+
+    function renderGateViz(){
+      // populate simple labels for each gate showing which K inputs are active
+      function tokenFor(k){ const el = document.createElement('span'); el.textContent = k; el.style.padding='4px 6px'; el.style.borderRadius='6px'; const idx = KEYS.indexOf(k); const active = rawState[idx] || debState[idx]; el.style.background = active ? 'rgba(6,182,212,0.16)' : 'transparent'; el.style.border = active ? '1px solid rgba(6,182,212,0.12)' : '1px solid rgba(255,255,255,0.02)'; el.style.fontSize='13px'; return el; }
+      gateD3.innerHTML=''; ['8','9'].forEach(k=>gateD3.appendChild(tokenFor(k)));
+      gateD2.innerHTML=''; ['4','5','6','7'].forEach(k=>gateD2.appendChild(tokenFor(k)));
+      gateD1.innerHTML=''; ['2','3','6','7'].forEach(k=>gateD1.appendChild(tokenFor(k)));
+      gateD0.innerHTML=''; ['1','3','5','7','9'].forEach(k=>gateD0.appendChild(tokenFor(k)));
+    }
+
+    // waveform recording helper
+    function recordWaveform(){ waveform.push({t:Date.now(), raw: rawState.slice(), deb: debState.slice(), latched: latchedKey}); if(waveform.length>5000) waveform.shift(); }
+    function exportWaveformCSV(){ let rows=['time,raw_active,debounced_active,latched']; waveform.forEach(w=>{ const time=new Date(w.t).toISOString(); const rawIdxs=w.raw.map((v,i)=>v?KEYS[i]:'').filter(Boolean).join('|'); const debIdxs=w.deb.map((v,i)=>v?KEYS[i]:'').filter(Boolean).join('|'); rows.push(`${time},"${rawIdxs}","${debIdxs}",${w.latched||''}`); }); const csv=rows.join('\n'); const blob=new Blob([csv],{type:'text/csv'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='waveform.csv'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url); }
+
+    // Test and utility
+    testBurst.addEventListener('click', ()=>{ const seq=['1','2','3','4','5','6','7','8','9']; seq.forEach((k,i)=>{ const idx=indexOfKey(k); setTimeout(()=>{ simulateBounceSequence(idx); }, i*60); }); });
+    simBounceBtn.addEventListener('click', ()=>{ const idx=Math.floor(Math.random()*16); simulateBounceSequence(idx); setTimeout(()=>simulateBounceSequence(idx,true),300); });
+    multiKeyTest.addEventListener('click', ()=>{ ['9','7','5'].forEach((k,i)=>{ const idx=indexOfKey(k); setTimeout(()=>{ pressedState[idx]=true; simulateBounceSequence(idx); }, i*40); }); setTimeout(()=>{ ['9','7','5'].forEach(k=>{ const idx=indexOfKey(k); pressedState[idx]=false; simulateBounceSequence(idx,true); }); },500); });
+
+    resetBtn.addEventListener('click', ()=>{ for(let i=0;i<16;i++){ rawState[i]=false; debState[i]=false; pressedState[i]=false; if(debounceTimers[i]){ clearTimeout(debounceTimers[i]); debounceTimers[i]=null;} if(stableTimers[i]){clearTimeout(stableTimers[i]); stableTimers[i]=null;} } latchedKey=null; timelineFill.style.width='0%'; waveform.length=0; updateOutputs(); renderAllKeys(); });
+    debounceRange.addEventListener('input', ()=>{ debounceVal.textContent = debounceRange.value; });
+
+    // priority UI
+    function renderPriorityUI(){ priorityListEl.innerHTML=''; PRIORITY.forEach((p,idx)=>{ const item=document.createElement('div'); item.className='prio-item'; item.innerHTML=`<div class="label">${p}</div><div style="display:flex;gap:6px"><button class="btn up">▲</button><button class="btn down">▼</button></div>`; priorityListEl.appendChild(item); item.querySelector('.up').addEventListener('click',()=>{ if(idx>0){ PRIORITY.splice(idx,1); PRIORITY.splice(idx-1,0,p); renderPriorityUI(); } }); item.querySelector('.down').addEventListener('click',()=>{ if(idx<PRIORITY.length-1){ PRIORITY.splice(idx,1); PRIORITY.splice(idx+1,0,p); renderPriorityUI(); } }); }); }
+    savePrio.addEventListener('click', ()=>{ localStorage.setItem('keyPriority',JSON.stringify(PRIORITY)); alert('Priority saved'); });
+    loadPrio.addEventListener('click', ()=>{ const v=localStorage.getItem('keyPriority'); if(v){ PRIORITY=JSON.parse(v); renderPriorityUI(); alert('Priority loaded'); } else alert('No saved priority found'); });
+    resetPrio.addEventListener('click', ()=>{ PRIORITY=['9','8','7','6','5','4','3','2','1','0','A','B','C','D','*','#']; renderPriorityUI(); });
+
+    // clock handling
+    clockTickBtn.addEventListener('click', ()=>{ // manual rising edge
+      clockRisingEdge(); });
+    clockAuto.addEventListener('change', ()=>{ if(clockAuto.checked){ const hz=Math.max(1,Math.min(20,parseInt(clockHz.value)||2)); clockIntervalId=setInterval(()=>clockRisingEdge(), 1000/hz); } else { if(clockIntervalId) clearInterval(clockIntervalId); clockIntervalId=null; } });
+    clockHz.addEventListener('change', ()=>{ if(clockAuto.checked){ if(clockIntervalId) clearInterval(clockIntervalId); const hz=Math.max(1,Math.min(20,parseInt(clockHz.value)||2)); clockIntervalId=setInterval(()=>clockRisingEdge(),1000/hz); } });
+
+    // stepper and autorun
+    stepBtn.addEventListener('click', ()=>{ stepMode=true; stepOnce(); });
+    autoRunBtn.addEventListener('click', ()=>{ autoRun=!autoRun; autoRunBtn.textContent = autoRun ? 'Stop Auto' : 'Auto Run'; if(autoRun) autorunLoop(); });
+
+    function stepOnce(){ // a single simulated timeline step: find first raw active key, progress through debounce and latch
+      const anyRawIndex = rawState.findIndex(x=>x); if(anyRawIndex<0) return; const ms = parseInt(debounceRange.value,10);
+      // show bounce/timeline then set debounced after ms
+      timelineFill.style.width='30%'; setTimeout(()=>{ timelineFill.style.width='70%'; setTimeout(()=>{ timelineFill.style.width='100%'; debState[anyRawIndex]=true; if(debMode.value==='monostable'){ latchedKey = PRIORITY.find(p=> KEYS.some((k,idx)=>k===p && debState[idx]) ); updateOutputs(); } else { /* wait for clock tick */ } timelineFill.style.width='0%'; updateOutputs(); }, ms/2); }, ms/4);
+    }
+    function autorunLoop(){ if(!autoRun) return; // pick random key and simulate a full press sequence
+      const idx=Math.floor(Math.random()*16); simulateBounceSequence(idx); setTimeout(()=>simulateBounceSequence(idx,true), 400); setTimeout(()=>{ if(autoRun) setTimeout(autorunLoop, 600); }, 600);
+    }
+
+    exportWf.addEventListener('click', ()=>{ exportWaveformCSV(); });
+
+    // keyboard accessibility and shortcuts
+    window.addEventListener('keydown', (e)=>{
+      const keyMap = {'r':'reset','p':'priority','b':'bounce','s':'step','e':'export'};
+      if(e.key.toLowerCase() in keyMap){ const cmd=keyMap[e.key.toLowerCase()]; if(cmd==='reset'){ resetBtn.click(); } else if(cmd==='priority'){ testBurst.click(); } else if(cmd==='bounce'){ simBounceBtn.click(); } else if(cmd==='step'){ stepBtn.click(); } else if(cmd==='export'){ exportWf.click(); } }
+      const char = e.key.toUpperCase(); const idx = KEYS.indexOf(char); if(idx>=0){ if(!multiPress.checked) clearAllPressed(); pressedState[idx]=true; startPress(idx); }
+    });
+    window.addEventListener('keyup', (e)=>{ const char=e.key.toUpperCase(); const idx=KEYS.indexOf(char); if(idx>=0){ pressedState[idx]=false; endPress(idx); } });
+
+    // When release of all keys - clear latchedKey when none debounced remain
+    setInterval(()=>{ const anyDeb = debState.some(v=>v); if(!anyDeb && debMode.value==='monostable'){ latchedKey=null; updateOutputs(); } }, 120);
+
+    // priority UI initial render
+    renderPriorityUI();
+
+    // initial render: create labels on keypad
+    function renderAllKeys(){ for(let i=0;i<16;i++) renderRawVisual(i); }
+    renderAllKeys(); updateOutputs();
+
+  </script>
+</body>
+</html>
